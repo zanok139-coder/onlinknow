@@ -133,8 +133,8 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     Promise.all([
-    .entities.Book.filter({ status: "published" }, { sort: "-created_date", limit: 100 }),
-    .entities.Book.count({ status: "published" })]
+    base44.entities.Book.filter({ status: "published" }, { sort: "-created_date", limit: 100 }),
+    base44.entities.Book.count({ status: "published" })]
     ).
     .then(({page, count}) => {
   if (!active) return;
@@ -142,7 +142,7 @@ export default function Home() {
   setBooks(items);
   setTotal(items.length);
 })
-    }).
+    
     finally(() => {
       if (active) setLoading(false);
     });
