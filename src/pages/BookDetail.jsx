@@ -1,15 +1,29 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Headphones } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import ChapterContent from "@/components/reader/ChapterContent";
 import Breadcrumbs from "@/components/layout/Breadcrumbs";
 import Footer from "@/components/layout/Footer";
 import Seo from "@/components/seo/Seo";
+import BibleDownloadBox from "@/components/bible/BibleDownloadBox";
+import BibleChapterSeo from "@/components/bible/BibleChapterSeo";
+import BibleReadNext from "@/components/bible/BibleReadNext";
+import { bibleChapterBySlug, chapterPath } from "@/content/bibleChapters";
 import { chapterHeading } from "@/lib/chapterTitle";
-import { DEFAULT_OG_IMAGE, bookSchema, bookSeo, slugify } from "@/lib/seo";
+import {
+  DEFAULT_OG_IMAGE,
+  SITE_URL,
+  bookSchema,
+  bookSeo,
+  bookUrl,
+  matchesBookSlug,
+  slugify,
+} from "@/lib/seo";
 
-export default function BookDetail() {
-  const { bookId } = useParams();
+export default function BookDetail({ slugOverride }) {
+  const { bookId: paramBookId } = useParams();
+  const bookId = slugOverride || paramBookId;
   const [book, setBook] = useState(null);
   const [chapters, setChapters] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -20,28 +34,29 @@ export default function BookDetail() {
   (async () => {
     try {
       let loadedBook = null;
+      let raw = (bookId || "").trim();
+      try {
+        raw = decodeURIComponent(raw);
+      } catch (e) {
+        // keep the raw param when it is not valid percent-encoding
+      }
 
-      // 1. Try by slug - for old books like /book/as-a-man-thinketh
-      const bySlug = await base44.entities.Book.filter({ slug: bookId });
-      loadedBook = bySlug.items?.[0] || bySlug?.[0] || null;
+      // 1. Exact stored slug, then exact record id
+      const bySlug = await base44.entities.Book.filter({ slug: raw });
+      loadedBook = bySlug.items?.[0] || null;
 
-      // 2. Try by id - for new books from text, they have no slug
       if (!loadedBook) {
         try {
-          const byId = await base44.entities.Book.filter({ id: bookId });
-          loadedBook = byId.items?.[0] || byId?.[0] || null;
+          const byId = await base44.entities.Book.filter({ id: raw });
+          loadedBook = byId.items?.[0] || null;
         } catch (e) {}
       }
 
-      // 3. Last try - list all and match id OR slug
+      // 2. Any slug variation of any book: title, title by author, stored slug, id
       if (!loadedBook) {
-        const all = await base44.entities.Book.list();
+        const all = await base44.entities.Book.list({ limit: 500 });
         const list = all.items || all || [];
-        loadedBook = list.find(b =>
-  b.id === bookId ||
-  b.slug === bookId ||
-  slugify(b.title || "") === bookId
-) || null;
+        loadedBook = list.find((item) => matchesBookSlug(item, raw)) || null;
       }
 
       if (!loadedBook) throw new Error("not found");
@@ -101,12 +116,27 @@ export default function BookDetail() {
 
   const firstChapter = chapters[0];
   const preview = (firstChapter?.paragraphs || []).slice(0, 6);
+  const bibleEntry =
+    book.category === "Bible / Religion"
+      ? bibleChapterBySlug(book.slug || slugify(book.title))
+      : null;
+  const cleanPath = bibleEntry ? chapterPath(bibleEntry.slug) : null;
+  const seoProps = bibleEntry
+    ? {
+        title: bibleEntry.titleTag,
+        description: bibleEntry.metaDescription,
+        keywords: bibleEntry.keywords.join(", "),
+        canonical: cleanPath ? `${SITE_URL}${cleanPath}` : bookUrl(book),
+      }
+    : bookSeo(book, (firstChapter?.paragraphs || []).slice(0, 3));
 
   return (
     <div className="mx-auto w-full max-w-[860px] px-4 pb-16">
       <Seo
-        {...bookSeo(book, (firstChapter?.paragraphs || []).slice(0, 3))}
-        image={book.cover_url || DEFAULT_OG_IMAGE}
+        {...seoProps}
+        image={
+          book.cover_url && !book.cover_url.startsWith("data:") ? book.cover_url : DEFAULT_OG_IMAGE
+        }
         type="book"
         jsonLd={bookSchema(book)}
       />
@@ -121,7 +151,7 @@ export default function BookDetail() {
 
       <header className="pt-5">
         <h1 className="font-heading text-[22px] font-extrabold uppercase leading-tight tracking-tight sm:text-[26px]">
-          {book.title}
+          {bibleEntry ? bibleEntry.h1 : book.title}
         </h1>
         <p className="mt-1 font-reading text-[14px] text-muted-foreground">
           by {book.author || "Unknown author"}
@@ -137,14 +167,26 @@ export default function BookDetail() {
         </p>
       </header>
 
+      {book.intro ? (
+        <section className="mt-4 border-l-2 border-gold bg-secondary/60 px-4 py-3">
+          <h2 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Chapter introduction
+          </h2>
+          <p className="mt-1.5 font-reading text-[14px] leading-relaxed text-foreground">
+            {book.intro}
+          </p>
+        </section>
+      ) : null}
+
       {book.description ? (
         <p className="mt-4 border-l-2 border-border pl-3 font-reading text-[14px] leading-relaxed text-muted-foreground">
           {book.description}
         </p>
       ) : null}
 
-      
-      
+      {bibleEntry ? (
+        <BibleChapterSeo entry={bibleEntry} />
+      ) : null}
 
       {firstChapter && (
         <section className="mt-6">
@@ -155,12 +197,21 @@ export default function BookDetail() {
             <ChapterContent paragraphs={preview} />
           </div>
 
-          <Link
-            to={`/read/${book.id}/${firstChapter.number || 1}`}
-            className="mt-2 inline-block bg-foreground px-5 py-2.5 text-[13px] font-semibold text-background"
-          >
-            Start reading
-          </Link>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Link
+              to={`/read/${book.id}/${firstChapter.number || 1}`}
+              className="inline-block bg-foreground px-5 py-2.5 text-[13px] font-semibold text-background"
+            >
+              Start reading
+            </Link>
+            <Link
+              to={`/read/${book.id}/${firstChapter.number || 1}?listen=1`}
+              className="inline-flex items-center gap-2 border border-foreground px-4 py-2.5 text-[13px] font-semibold text-foreground"
+            >
+              <Headphones className="h-[15px] w-[15px]" />
+              Listen to Book
+            </Link>
+          </div>
         </section>
       )}
 
@@ -189,6 +240,9 @@ export default function BookDetail() {
           ))}
         </ul>
       </section>
+
+      {book.category === "Bible / Religion" ? <BibleDownloadBox /> : null}
+      {book.category === "Bible / Religion" ? <BibleReadNext /> : null}
 
       <Footer />
     </div>
