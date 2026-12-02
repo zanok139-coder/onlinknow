@@ -142,7 +142,7 @@ export default function Home() {
   setTotal(items.length);
 })
     
-    finally(() => {
+    .finally(() => {
       if (active) setLoading(false);
     });
     return () => {
