@@ -133,10 +133,9 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     Promise.all([
-    base44.entities.Book.filter({ status: "published" }, { sort: "-created_date", limit: 100 }),
-    base44.entities.Book.count({ status: "published" })]
-    ).
-    .then(({page, count}) => {
+  base44.entities.Book.filter({ status: "published" }, { sort: "-created_date", limit: 100 }),
+  base44.entities.Book.count({ status: "published" })
+]).then(({ page, count }) => {
   if (!active) return;
   const items = page.items && page.items.length ? page.items : localBooks;
   setBooks(items);
