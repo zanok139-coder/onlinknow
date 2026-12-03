@@ -14,9 +14,46 @@ export const slugify = (value = "") =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
 
+/**
+ * Every slug a book can be reached by: stored slug, "title by author",
+ * "title author", plain title and the record id. One source of truth for both
+ * the links we build and the lookup that resolves them.
+ */
+export const getBookSlugs = (book) => {
+  if (!book) return [];
+  const title = (book.title || "").trim();
+  const author = (book.author || "").trim();
+  const values = [
+    book.slug,
+    title && author ? `${title} by ${author}` : "",
+    title && author ? `${title} ${author}` : "",
+    title,
+    book.id,
+  ];
+
+  const slugs = [];
+  values.forEach((value) => {
+    const slug = slugify(String(value || "").trim());
+    if (slug && !slugs.includes(slug)) slugs.push(slug);
+  });
+  return slugs;
+};
+
+/** True when a URL value points at this book, whichever slug form was used. */
+export const matchesBookSlug = (book, value) => {
+  if (!book || !value) return false;
+  const needle = String(value).trim().toLowerCase();
+  if (!needle) return false;
+  if (book.id && String(book.id).toLowerCase() === needle) return true;
+  if (book.slug && String(book.slug).toLowerCase() === needle) return true;
+  return getBookSlugs(book).includes(slugify(needle));
+};
+
 /** Canonical, SEO-friendly path for a book: /book/science-of-getting-rich */
-export const bookPath = (book) =>
-  `/book/${book?.slug || (book?.title ? slugify(book.title) : book?.id)}`;
+export const bookPath = (book) => {
+  const [slug] = getBookSlugs(book);
+  return `/book/${slug || book?.id || ""}`;
+};
 
 export const bookUrl = (book) => `${SITE_URL}${bookPath(book)}`;
 
